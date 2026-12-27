@@ -134,6 +134,7 @@ function topLevelRoutes(): string[] {
 type Environment = {
   name?: string;
   assets?: {
+    binding?: string;
     not_found_handling?: string;
     run_worker_first?: boolean | string[];
   };
@@ -224,6 +225,7 @@ describe("edge routing", () => {
     const config = readConfig("app");
     for (const environment of [config, ...Object.values(config.env ?? {})]) {
       const assets = environment.assets ?? config.assets;
+      expect(assets?.binding).toBe("ASSETS");
       expect(assets?.not_found_handling).toBeUndefined();
       expect(assets?.run_worker_first).toBeUndefined();
     }
