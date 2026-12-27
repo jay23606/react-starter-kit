@@ -42,9 +42,10 @@ bun ui:add <component>         # Add shadcn/ui component to packages/ui
 bun deploy:{staging,production} # Build and deploy api → app → site; no migrations
 
 # Per-app: bun {site,app,api}:{dev,build}; test for app/api
-# Database: bun db:{push,generate,check,migrate,studio,seed,dump,drop}
+# Database: bun db:{push,generate,check,rebase,migrate,studio,seed,dump,drop}
 #   :staging / :production on migrate, studio, dump; seed stops at :staging;
 #   generate and check never touch a database, push refuses a non-local one,
+#   rebase puts a branch's migrations on top of main's after a merge,
 #   and drop refuses any but a linked worktree's own
 ```
 

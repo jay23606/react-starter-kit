@@ -40,6 +40,10 @@ The root `bun dev`, each app's `dev` (`bun app:dev`, `bun api:dev`, `bun site:de
 
 Setup also refuses a file with broken or duplicate markers, and a copied checkout whose Git directory belongs to another worktree.
 
+## Merge Parallel Migrations
+
+Two branches that each add a migration conflict when the second one merges `main`. Resolve the schema, then run `bun db:rebase`. See [Merging Schema Changes](../database/migrations.md#merging-schema-changes).
+
 ## Remove a Worktree
 
 Run `bun db:drop` in the worktree first, while it can still prove which database it owns:

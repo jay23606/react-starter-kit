@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 
 import { expect, test } from "vitest";
 
-import { findSkippedMigrations } from "./skipped-migrations";
+import {
+  findSkippedMigrations,
+  ranDiscardedMigration,
+} from "./skipped-migrations";
 
 const init = { tag: "0000_init", when: 10, sql: "select 1;\nselect 2;\n" };
 const next = { tag: "0001_next", when: 20, sql: "select 3;\n" };
@@ -37,4 +40,12 @@ test("reports a migration older than the newest applied one", () => {
   expect(findSkippedMigrations([init, next], [ran(init), newest])).toEqual([
     "0001_next – older than the newest migration the database ran",
   ]);
+});
+
+test("detects a database that ran a discarded migration", () => {
+  const discarded = ran({ when: 15, sql: next.sql });
+  expect(ranDiscardedMigration([init, next], [ran(init)])).toBe(false);
+  expect(ranDiscardedMigration([init, next], [ran(init), discarded])).toBe(
+    true,
+  );
 });

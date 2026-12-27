@@ -49,16 +49,50 @@ To migrate another database, run `bun db:migrate:staging` or `bun db:migrate:pro
 
 After a merge, Drizzle can skip a migration without an error. It runs only those whose `when` in `meta/_journal.json` is later than the newest one the database ran, so it misses a file that changed after it ran or that is older. `bun db:migrate` refuses to run in both cases.
 
-Git does not always report a conflict here, so follow these steps whenever a merge changes files in `migrations/`. The rule is to keep the history that shared databases have run, and generate the other side's changes again on top of it.
+Git does not always report a conflict here, so act whenever a merge changes files in `migrations/`. The rule is to keep the history that shared databases have run, and put the other side's changes on top of it.
+
+### Merge `main` into a Branch
+
+Merge, resolve the conflicts in `packages/db/schema/`, then let `db:rebase` do the migrations. Leave the conflicts in `migrations/` as they are:
+
+```bash
+git fetch origin
+git merge --no-commit origin/main
+# Resolve and `git add` the schema
+bun db:rebase
+```
+
+It keeps the migrations of `main`, puts the branch's own after them with new numbers and the same SQL, checks the result and stages it. If you merged another ref, name it: `bun db:rebase main`. You can also run it after you commit the merge. It works from the merge commit, so it can't repair a `git rebase`.
+
+It changes nothing, and says what to do, when it can't prove that the result is right:
+
+- a migration of the branch has SQL written by hand, or a change that could be a rename
+- both sides changed the same definition, or the merged schema is not the sum of both
+- the schema has unresolved conflicts, or a migration has edits that are not committed
+
+If your local database ran a migration under its old number, the command says so and prints how to create the database again. It never changes a database, and never connects to one that is not local.
+
+Then run the tests and commit the merge.
+
+### Merge by Hand
+
+Follow these steps for a React Starter Kit update, or when `db:rebase` refuses and points here.
 
 **1. Merge without committing**, and resolve the conflicts in `packages/db/schema/`. `BASE` is the commit that both sides started from.
 
-For `main` into a feature branch, keep the history of `main`:
+For `main` into a branch, keep the history of `main`:
 
 ```bash
 git fetch origin
 KEEP=origin/main OTHER=HEAD BASE=$(git merge-base origin/main HEAD)
 git merge --no-ff --no-commit origin/main
+```
+
+For a merge that you already committed, take its two sides, then go on with step 2:
+
+```bash
+MERGE='paste the merge commit here'
+KEEP="$MERGE^2" OTHER="$MERGE^1" BASE=$(git merge-base "$MERGE^1" "$MERGE^2")
 ```
 
 For React Starter Kit into your project, keep your own. Merge with the "Merge" commands in `.agents/skills/merge-seed/SKILL.md`, which also cover a project that shares no Git history with it. They set `MB`:
@@ -105,8 +139,8 @@ None of these commands compares a database's tables with the schema, so they mis
 
 The command names each migration that Drizzle would skip, and why. If the database is disposable, drop it and migrate again. Otherwise put back the history it ran and generate the rest. Never edit the database's records to silence this.
 
-- **On a feature branch:** follow [Merging Schema Changes](#merging-schema-changes) from step 1. Without the latest `main`, `db:generate` would drop what `main` added.
-- **On `main`:** find the commit that changed or added the file with `git log -- packages/db/migrations`. Then follow the same steps from step 2, with the history from before that commit:
+- **On a feature branch:** follow [Merging Schema Changes](#merging-schema-changes). Without the latest `main`, `db:generate` would drop what `main` added.
+- **On `main`:** find the commit that changed or added the file with `git log -- packages/db/migrations`. Then follow [Merge by Hand](#merge-by-hand) from step 2, with the history from before that commit:
 
   ```bash
   COMMIT='paste the commit here'

@@ -39,6 +39,22 @@ export function findSkippedMigrations(
   });
 }
 
+/**
+ * Whether the database ran a migration that the files no longer hold, so that
+ * migrating it could run the same change twice.
+ */
+export function ranDiscardedMigration(
+  files: MigrationFile[],
+  applied: AppliedMigration[],
+): boolean {
+  return applied.some(
+    ({ when, hash }) =>
+      !files.some(
+        (file) => file.when === when && hashes(file.sql).includes(hash),
+      ),
+  );
+}
+
 /** With LF and CRLF: the database may have run a file from a Windows checkout. */
 function hashes(sql: string) {
   const lf = sql.replaceAll("\r\n", "\n");

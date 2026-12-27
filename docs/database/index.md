@@ -66,16 +66,17 @@ The app role's name and password go to Hyperdrive as Terraform variables – see
 
 Run from the repo root. Some take a `:staging` or `:production` suffix to target another environment – see [Environment Targeting](#environment-targeting) for which, and why the rest do not.
 
-| Command           | Description                                          |
-| ----------------- | ---------------------------------------------------- |
-| `bun db:generate` | Generate migration SQL from schema changes           |
-| `bun db:migrate`  | Apply migrations; create a local database if needed  |
-| `bun db:push`     | Push schema directly (skips migration files)         |
-| `bun db:studio`   | Open Drizzle Studio browser UI                       |
-| `bun db:seed`     | Run seed scripts                                     |
-| `bun db:drop`     | Drop a linked worktree's own database                |
-| `bun db:check`    | Check generated migration history for conflicts      |
-| `bun db:dump`     | Dump database with pg_dump to `packages/db/backups/` |
+| Command | Description |
+| --- | --- |
+| `bun db:generate` | Generate migration SQL from schema changes |
+| `bun db:migrate` | Apply migrations; create a local database if needed |
+| `bun db:push` | Push schema directly (skips migration files) |
+| `bun db:studio` | Open Drizzle Studio browser UI |
+| `bun db:seed` | Run seed scripts |
+| `bun db:drop` | Drop a linked worktree's own database |
+| `bun db:check` | Check generated migration history for conflicts |
+| `bun db:rebase` | Put a branch's migrations on top of `main`'s after merging it |
+| `bun db:dump` | Dump database with pg_dump to `packages/db/backups/` |
 
 ## Environment Targeting
 
@@ -105,6 +106,7 @@ Not every command has `:staging` and `:production` variants, by design:
 | `db:migrate`, `db:studio`, `db:dump` | Yes | Applying migrations, inspecting and backing up are real remote operations |
 | `db:seed` | `:staging` only | Seeds create test users – they have no business in production |
 | `db:generate`, `db:check` | No | They work on the schema and migration files, and never connect to a database |
+| `db:rebase` | No | [Moves migration files](./migrations.md#merge-main-into-a-branch), and only reads a local database to see what it ran |
 | `db:drop` | No | [Removes a worktree's database](../getting-started/worktrees.md#remove-a-worktree), and refuses any other |
 | `db:push` | No | Syncs schema without a migration file – prototyping only, never deployed |
 
