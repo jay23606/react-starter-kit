@@ -109,6 +109,7 @@ function createFakeStripe() {
   const subscriptions = new Map<string, FakeSubscription>();
   const latestInvoice = { id: "in_1", status: "paid" };
   const invoiceItems: { id: string; customer: string }[] = [];
+  const openInvoices: { id: string; subscription: string }[] = [];
   const requests: StripeRequest[] = [];
 
   function cancel(sub: FakeSubscription) {
@@ -154,6 +155,15 @@ function createFakeStripe() {
         has_more: false,
       });
     }
+    if (method === "GET" && path === "/invoices" && params.status === "open") {
+      return Response.json({
+        object: "list",
+        data: openInvoices.filter(
+          (invoice) => invoice.subscription === params.subscription,
+        ),
+        has_more: false,
+      });
+    }
     throw new Error(`Unexpected request to Stripe: ${method} ${path}`);
   };
 
@@ -161,6 +171,7 @@ function createFakeStripe() {
     subscriptions,
     latestInvoice,
     invoiceItems,
+    openInvoices,
     requests,
     handle,
     cancel,
@@ -261,6 +272,8 @@ async function expectRefusal(promise: Promise<unknown>, code: string) {
 
 describe("billing.end", () => {
   it("cancels without money moving, and frees the plan at once", async () => {
+    // No reason to refuse: left from an earlier subscription
+    stripe.openInvoices.push({ id: "in_0", subscription: "sub_0" });
     await end();
 
     expect(stripe.writes()).toEqual([
@@ -342,6 +355,12 @@ describe("billing.end", () => {
       "the latest invoice is not paid",
       () => {
         stripe.latestInvoice.status = "open";
+      },
+    ],
+    [
+      "an older invoice is open",
+      () => {
+        stripe.openInvoices.push({ id: "in_0", subscription: "sub_1" });
       },
     ],
     [

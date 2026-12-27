@@ -85,8 +85,8 @@ function getEnd({
 
 /**
  * Whether it is active and paid, and an early end leaves nothing open: a plan change
- * that is not paid or not in effect yet, usage, or an item for the next invoice, which
- * Stripe would drop.
+ * that is not paid or not in effect yet, usage, or an item for the next invoice. Stripe
+ * would drop a proration, and stop collecting an open invoice.
  */
 async function isSettled(stripeClient: Stripe, sub: Stripe.Subscription) {
   if (
@@ -106,7 +106,14 @@ async function isSettled(stripeClient: Stripe, sub: Stripe.Subscription) {
     pending: true,
     limit: 1,
   });
-  return items.data.length === 0;
+  if (items.data.length > 0) return false;
+  // The latest one can be paid while an older one is still open
+  const invoices = await stripeClient.invoices.list({
+    subscription: sub.id,
+    status: "open",
+    limit: 1,
+  });
+  return invoices.data.length === 0;
 }
 
 /**
