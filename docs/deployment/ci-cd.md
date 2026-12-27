@@ -227,6 +227,8 @@ Commit your deployment targets to `wrangler.jsonc`, so that they are the same lo
 
 Each is optional. An unset variable, or a misspelled name, keeps the committed value, so look for the `Applied` lines in the **Resolve deployment target** log.
 
+`DEPLOY_APP_ORIGIN` comes too late for the marketing pages, which are already built: their social tags, `robots.txt` and the sitemap take the domain from `site` in `apps/site/astro.config.mjs`. Commit your production domain there and in the production `routes` of `apps/site/wrangler.jsonc`, even if you set this variable.
+
 > [!WARNING]
 > Set them on the **environment**, never on the repository or organization. The `vars` context resolves those too, so a value meant for staging would also reach production. The target check catches this only when the other environment's value is committed.
 

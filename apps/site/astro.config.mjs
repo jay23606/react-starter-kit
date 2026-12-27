@@ -1,4 +1,5 @@
 import react from "@astrojs/react";
+import sitemap from "@astrojs/sitemap";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 import { loadEnv } from "vite";
@@ -30,7 +31,7 @@ export default defineConfig({
   // `edge-routing.test.ts` holds it to a custom domain in `wrangler.jsonc`.
   site: "https://example.com",
   srcDir: ".",
-  integrations: [react()],
+  integrations: [react(), sitemap()],
   // Without a port in the origin, the default applies.
   server: { port: Number(new URL(env.SITE_ORIGIN).port) || undefined },
   vite: {

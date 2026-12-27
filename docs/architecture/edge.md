@@ -77,6 +77,8 @@ Do not set `not_found_handling` for that page. With a list in `run_worker_first`
 
 The worker cannot know which organizations exist. A mistyped `/pricng` therefore opens the app, which asks a visitor to log in and tells a user that there is no such page. See [ADR-0020](../adr/0020-organization-urls.md).
 
+The build also generates a sitemap of the marketing pages, without the 404 page, and `robots.txt` points to its `sitemap-index.xml`. Both take the domain from `site` in `astro.config.mjs`, so on staging they name production too. The dev server has no sitemap.
+
 ### App Worker
 
 The app worker is a pure static asset worker with SPA fallback – no custom worker script:
