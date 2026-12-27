@@ -41,6 +41,7 @@
 - ✓ Every member sees the plan, the status of the subscription, and when it renews or ends
 - ✓ Owners and admins upgrade from Free to Starter or Pro in Stripe Checkout — with a free trial of Pro, once per organization
 - ✓ Owners and admins pay invoices, change the payment method and cancel in Stripe's customer portal
+- ✓ Owners and admins [end a canceled subscription early](../billing/checkout.md#ending-a-subscription-early), before its last paid day, with no automatic refund or credit — keeping access until then is the default
 - ✓ One subscription per organization — [a second one is refused](../billing/checkout.md#one-subscription-per-organization)
 - ✓ The plan stays while a payment is past due — [Free limits apply](../billing/plans.md#which-plan-applies) once the subscription is unpaid, paused or canceled
 - ✓ Each [plan](../billing/index.md#plans) includes a number of members, and pending invitations take up places too — on Free, there is room for two people
@@ -49,4 +50,4 @@
 - ◐ Annual price for Pro — [API only](../billing/checkout.md)
 - ○ Switch between Starter and Pro — works in the portal once you [turn it on in Stripe](../billing/checkout.md#customer-portal)
 
-[Organizations guide](../auth/organizations.md) · [ADR-0012](../adr/0012-organization-invitations.md) · [ADR-0018](../adr/0018-organization-deletion.md) · [ADR-0019](../adr/0019-member-limits.md) · [ADR-0020](../adr/0020-organization-urls.md) · [ADR-0024](../adr/0024-email-suppression.md)
+[Organizations guide](../auth/organizations.md) · [ADR-0012](../adr/0012-organization-invitations.md) · [ADR-0018](../adr/0018-organization-deletion.md) · [ADR-0019](../adr/0019-member-limits.md) · [ADR-0020](../adr/0020-organization-urls.md) · [ADR-0024](../adr/0024-email-suppression.md) · [ADR-0027](../adr/0027-end-subscription-early.md)

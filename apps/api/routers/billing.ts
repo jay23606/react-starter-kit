@@ -1,8 +1,11 @@
 import { planLimits } from "@repo/core";
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
 
+import { endSubscription } from "../lib/end-subscription.js";
 import { canManageOrgBilling } from "../lib/membership.js";
 import { findOrganizationPlan, hasUsedTrial } from "../lib/plans.js";
-import { getStripeConfig } from "../lib/stripe.js";
+import { createStripeSettings, getStripeConfig } from "../lib/stripe.js";
 import { organizationProcedure, router } from "../lib/trpc.js";
 
 export const billingRouter = router({
@@ -27,6 +30,20 @@ export const billingRouter = router({
     const isTrialUsed =
       canCheckOut && (await hasUsedTrial(ctx.db, ctx.organizationId));
 
+    // Stripe uses either field, depending on the billing mode
+    const cancelAt =
+      subscription?.cancelAt ??
+      (subscription?.cancelAtPeriodEnd ? subscription.periodEnd : null);
+
+    // Whether to offer `end`, which asks Stripe and can still refuse
+    const canEndNow =
+      canManage &&
+      subscription?.status === "active" &&
+      !subscription.stripeScheduleId &&
+      cancelAt !== null &&
+      cancelAt.getTime() === subscription.periodEnd?.getTime() &&
+      cancelAt > new Date();
+
     return {
       enabled: true as const,
       canManage,
@@ -40,10 +57,15 @@ export const billingRouter = router({
             status: subscription.status,
             trialEnd: subscription.trialEnd,
             periodEnd: subscription.periodEnd,
-            // Stripe uses either field, depending on the billing mode
-            cancelAt:
-              subscription.cancelAt ??
-              (subscription.cancelAtPeriodEnd ? subscription.periodEnd : null),
+            cancelAt,
+            // What `end` takes, so that it ends the one the user has seen
+            endNow:
+              canEndNow && subscription.stripeSubscriptionId
+                ? {
+                    stripeSubscriptionId: subscription.stripeSubscriptionId,
+                    endsAt: cancelAt,
+                  }
+                : null,
           }
         : null,
       // The plans the caller can check out. Picked field by field, so that no
@@ -57,4 +79,29 @@ export const billingRouter = router({
         : [],
     };
   }),
+
+  // Ends a subscription that is paid but no longer renews, before its last day. Not
+  // through the Stripe plugin, whose cancel endpoint opens the portal instead.
+  end: organizationProcedure
+    .input(
+      z.object({
+        stripeSubscriptionId: z.string().min(1),
+        endsAt: z.iso.datetime().transform((value) => new Date(value)),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const stripe = createStripeSettings(ctx.env);
+      if (!stripe) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message: "Billing is turned off",
+        });
+      }
+      await endSubscription(ctx.db, stripe.client, {
+        userId: ctx.user.id,
+        organizationId: ctx.organizationId,
+        stripeSubscriptionId: input.stripeSubscriptionId,
+        endsAt: input.endsAt,
+      });
+    }),
 });

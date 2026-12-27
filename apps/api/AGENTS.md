@@ -10,6 +10,7 @@
 - `hooks.before` caps auth email requests per address and, on invites, per recipient and sender (`lib/email-limit.ts`, `docs/adr/0010-auth-email-limit.md`). A Better Auth option that adds an email sender (listed at `AUTH_EMAIL_PATHS`) must gate the address it mails before issuance, or it escapes the cap.
 - Invitation rules the organization plugin does not enforce live in `lib/invitations.ts`: a check in `hooks.before` and the plugin's `organizationHooks` (`docs/adr/0012-organization-invitations.md`), including the plan's member limit, which applies only with billing on (`docs/adr/0019-member-limits.md`). The pending list is `invitation.listPending`, not the plugin's `listInvitations`.
 - Deleting an organization expires its open checkouts before the Stripe plugin's check for a live subscription, and removes its `subscription` rows afterwards, in `lib/organization-hooks.ts` (`docs/adr/0018-organization-deletion.md`).
+- `billing.end` ends a paid subscription early, in `lib/end-subscription.ts`. It moves no money and refuses whatever is not settled in Stripe. `keepEndedSubscriptions()` wraps the database adapter, so that a late webhook cannot bring an ended subscription back (`docs/adr/0027-end-subscription-early.md`).
 
 ## Database
 

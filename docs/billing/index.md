@@ -13,6 +13,7 @@ The marketing site's pricing page is static and lists the plans either way. If y
 | Three-tier plans (Free / Starter / Pro) | Limits in `packages/core/plans.ts`, paid plans in `apps/api/lib/stripe.ts` |
 | Stripe hosted checkout | `auth.subscription.upgrade()` client method |
 | Customer portal (cancel, change card, switch plan once [turned on](./checkout.md#customer-portal)) | `auth.subscription.billingPortal()` |
+| [Ending a canceled subscription early](./checkout.md#ending-a-subscription-early) | `billing.end` procedure |
 | Organization billing | Explicit, authorized `referenceId` |
 | Webhook-driven status sync | Plugin-managed endpoint |
 | 14-day free trial on Pro, once per organization | `PRO_TRIAL_DAYS` in `packages/core/plans.ts` |
@@ -41,21 +42,22 @@ The marketing site's pricing page is static and lists the plans either way. If y
 4. Plugin updates the `subscription` table on whichever arrives first, and keeps it in sync from later webhooks
 5. The billing page reads the new state via tRPC + TanStack Query
 
-Mutations (upgrade, portal) go through the auth client because the plugin handles Stripe API calls, session validation, and org authorization internally. Reads go through tRPC to benefit from TanStack Query caching and org-aware cache keys.
+Mutations (upgrade, portal) go through the auth client because the plugin handles Stripe API calls, session validation, and org authorization internally. [Ending a subscription early](./checkout.md#ending-a-subscription-early) is the API's own tRPC procedure, `billing.end`. Reads go through tRPC to benefit from TanStack Query caching and org-aware cache keys.
 
 ## Billing Reference
 
-Only organizations have subscriptions ([ADR-0013](../adr/0013-every-user-has-an-organization.md)). The billing page takes the organization from `useTenantScope()`, and sends it to Stripe mutations as `referenceId` with `customerType: "organization"`, and to the tRPC read as `organizationId`. The API refuses a subscription request of any other customer type, with which the plugin would bill a user. An organization gets its Stripe customer at its first checkout, and the API [refuses a second subscription](./checkout.md#one-subscription-per-organization).
+Only organizations have subscriptions ([ADR-0013](../adr/0013-every-user-has-an-organization.md)). The billing page takes the organization from `useTenantScope()`, and sends it to Stripe mutations as `referenceId` with `customerType: "organization"`, and to the tRPC procedures as `organizationId`. The API refuses a subscription request of any other customer type, with which the plugin would bill a user. An organization gets its Stripe customer at its first checkout, and the API [refuses a second subscription](./checkout.md#one-subscription-per-organization).
 
 > [!WARNING]
 > The app cannot show or manage subscriptions whose `referenceId` is a user ID. Stripe can still charge for them.
 
-Authorization is enforced in two places:
+Authorization is enforced in three places:
 
 - **Stripe mutations** – the plugin's `authorizeReference` callback verifies the organization against current owner/admin membership.
 - **The tRPC read** – `billing.subscription` is a procedure this project owns, so `authorizeReference` never runs for it. It is an `organizationProcedure`, which checks membership before reading the subscription and throws `FORBIDDEN` otherwise. The ID comes from the client, so without that check anyone could read any organization's plan.
+- **Ending early** – `billing.end` is an `organizationProcedure` too. It refuses anyone but an owner or admin, and ends only a subscription of that organization.
 
-The response carries `canManage`, a boolean derived from the caller's role; the role itself is not returned. Members see the plan with `canManage: false`. Only an owner or admin sees the upgrade and portal buttons, because those are the callers `authorizeReference` accepts.
+The response carries `canManage`, a boolean derived from the caller's role; the role itself is not returned. Members see the plan with `canManage: false`. Only an owner or admin sees the upgrade, portal and end buttons, because those are the callers the API accepts.
 
 The billing query key holds the user ID and the same `organizationId` the request sends. [Query Modules](../frontend/state.md#query-modules) explains why.
 
@@ -89,7 +91,7 @@ Set in `.env.local` for development, Cloudflare secrets for staging/production. 
 | --- | --- |
 | Schema | `packages/db/schema/subscription.ts`, `stripeCustomerId` on the organization table (the plugin also declares it on `user`) |
 | Shared | `packages/core/plans.ts` (limits and the trial) |
-| Server | `apps/api/lib/plans.ts` (entitlement), `apps/api/lib/stripe.ts` (paid plans and the plugin), `apps/api/lib/organization-hooks.ts` (billing when an organization is deleted) |
+| Server | `apps/api/lib/plans.ts` (entitlement), `apps/api/lib/stripe.ts` (paid plans and the plugin), `apps/api/lib/end-subscription.ts` (ending early), `apps/api/lib/organization-hooks.ts` (billing when an organization is deleted) |
 | Router | `apps/api/routers/billing.ts` |
 | Client | `stripeClient` in `apps/app/lib/auth.ts`, `apps/app/lib/queries/billing.ts` |
-| UI | Billing card in `apps/app/routes/(app)/$organizationSlug/settings/billing.tsx`, pricing page in `apps/site/pages/pricing.astro` |
+| UI | Billing card in `apps/app/routes/(app)/$organizationSlug/settings/billing.tsx`, `apps/app/components/end-subscription.tsx`, pricing page in `apps/site/pages/pricing.astro` |

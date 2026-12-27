@@ -17,9 +17,11 @@ import {
   useRef,
 } from "react";
 
+import { EndSubscription } from "#components/end-subscription";
 import { useTenantScope } from "#components/organization";
 import { getErrorStatus } from "#lib/errors";
 import { formatCount } from "#lib/format-count";
+import { formatDate } from "#lib/format-date";
 import {
   formatPlan,
   isSubscriptionExistsError,
@@ -27,6 +29,7 @@ import {
   subscriptionStatusLabels,
   useBillingPortal,
   useBillingQuery,
+  useEndSubscription,
   useUpgradeSubscription,
 } from "#lib/queries/billing";
 import { useOrganizationLabel } from "#lib/queries/organization";
@@ -92,6 +95,7 @@ function BillingCard({ scope }: { scope: TenantScope }) {
   const { data: billing, isPending, error } = useBillingQuery(scope);
   const upgrade = useUpgradeSubscription(scope);
   const portal = useBillingPortal(scope);
+  const end = useEndSubscription(scope);
   const organizationLabel = useOrganizationLabel(scope);
 
   const router = useRouter();
@@ -137,12 +141,17 @@ function BillingCard({ scope }: { scope: TenantScope }) {
 
   // An unknown subscription must not fall through to the free-plan branch
   // below: that is how a paying customer gets told they have no plan.
-  if (error) {
+  // Not while the dialog waits, or offers to try again: nothing else could tell the
+  // user whether the subscription has ended.
+  const isEndOpen = billing && (end.isPending || end.isError);
+  if (error && !(isEndOpen && getErrorStatus(error) !== 403)) {
     return (
       <p role="alert" className="text-sm text-destructive">
         {getErrorStatus(error) === 403
           ? "You don’t have access to this organization. Switch to another one in the sidebar."
-          : "Could not load billing."}
+          : end.isSuccess
+            ? "The subscription has ended, but its new state could not be loaded. Reload the page."
+            : "Could not load billing."}
       </p>
     );
   }
@@ -176,6 +185,15 @@ function BillingCard({ scope }: { scope: TenantScope }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col items-start gap-4">
+        {/* Mounted before the message, or it is not announced */}
+        <output
+          // Explicit, or the closing dialog hides it from screen readers
+          aria-live="polite"
+          className={end.isSuccess && !subscription ? "text-sm" : "sr-only"}
+        >
+          {end.isSuccess && !subscription && "The subscription has ended."}
+        </output>
+
         {(subscription || !wasRefused) && (
           <div className="flex flex-col gap-1">
             <p className="text-lg font-semibold">
@@ -264,18 +282,31 @@ function BillingCard({ scope }: { scope: TenantScope }) {
         {upgrade.error && <RedirectError error={upgrade.error} />}
         {portal.error && <RedirectError error={portal.error} />}
 
-        {billing.canManage && (subscription || wasRefused) && (
-          <StripeButton
-            isBusy={isBusy}
-            onClick={() =>
-              portal.mutate(undefined, {
-                onSuccess: (url) => openStripe(url, portal.reset),
-              })
+        <div className="flex flex-wrap gap-2 empty:hidden">
+          {billing.canManage && (subscription || wasRefused) && (
+            <StripeButton
+              isBusy={isBusy}
+              onClick={() =>
+                portal.mutate(undefined, {
+                  onSuccess: (url) => openStripe(url, portal.reset),
+                })
+              }
+            >
+              {isOpeningPortal ? "Opening portal..." : "Manage billing"}
+            </StripeButton>
+          )}
+          <EndSubscription
+            offer={
+              subscription?.endNow
+                ? { plan: subscription.plan, ...subscription.endNow }
+                : null
             }
-          >
-            {isOpeningPortal ? "Opening portal..." : "Manage billing"}
-          </StripeButton>
-        )}
+            organizationLabel={organizationLabel}
+            end={end}
+            isBusy={isBusy}
+            headingRef={headingRef}
+          />
+        </div>
       </CardContent>
     </Card>
   );
@@ -313,10 +344,6 @@ function RedirectError({ error }: { error: Error }) {
       {error.message || "Could not open Stripe. Try again."}
     </p>
   );
-}
-
-function formatDate(date: string): string {
-  return new Date(date).toLocaleDateString(undefined, { dateStyle: "medium" });
 }
 
 /** What happens next with the subscription, and who can change it. */

@@ -195,6 +195,7 @@ function billingOf(organization: Organization): Billing {
         trialEnd: null,
         periodEnd: null,
         cancelAt: null,
+        endNow: null,
         ...organization.subscription,
       }
     : null;
@@ -530,6 +531,34 @@ async function respond(
         );
       }
       return Response.json([{ result: { data: billingOf(found) } }]);
+    }
+    case "/api/trpc/billing.end": {
+      const { organizationId, stripeSubscriptionId, endsAt } = (
+        body as {
+          0: {
+            organizationId: string;
+            stripeSubscriptionId: string;
+            endsAt: string;
+          };
+        }
+      )[0];
+      const found = server.organizations.find((o) => o.id === organizationId);
+      const billing = found && billingOf(found);
+      const endNow = billing?.enabled ? billing.subscription?.endNow : null;
+      if (
+        endNow?.stripeSubscriptionId !== stripeSubscriptionId ||
+        endNow.endsAt !== endsAt
+      ) {
+        const data = { code: "CONFLICT", httpStatus: 409 };
+        const message = "The subscription has changed since this page loaded.";
+        return Response.json([{ error: { code: -32009, message, data } }], {
+          status: 409,
+        });
+      }
+      server.organizations = server.organizations.map((o) =>
+        o === found ? { ...o, plan: undefined, subscription: undefined } : o,
+      );
+      return Response.json([{ result: {} }]);
     }
   }
   throw new Error(`Unexpected request: ${url}`);

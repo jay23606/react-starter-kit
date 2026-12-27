@@ -94,7 +94,7 @@ apps/api/
 │   ├── stripe.ts          # Stripe config, paid plans and checkout rules
 │   └── trpc.ts            # tRPC init, procedures, error formatter
 ├── routers/
-│   ├── billing.ts         # Subscription queries
+│   ├── billing.ts         # Subscriptions
 │   ├── billing.test.ts    # Billing router tests
 │   ├── config.ts          # Public deployment capabilities
 │   ├── email-suppression.ts # Unsubscribe links

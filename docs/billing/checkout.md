@@ -32,19 +32,38 @@ Configure the portal appearance and allowed actions in the [Stripe Dashboard →
 - Keep **Payment methods**, **Invoice history visible** and **Cancel subscription** on, as they are by default. The billing page sends people to the portal for them.
 - Keep **Pause subscriptions** off. A pause requested in the portal [starts when the billing period ends](https://docs.stripe.com/customer-management/pause-subscriptions), and until then the billing page still says that the subscription renews on that date. Once the pause has started, the page shows it and the limits of the Free plan apply.
 
+## Ending a Subscription Early
+
+A subscription canceled in the portal keeps its plan until the last paid day, and waiting for that day is the default. Before it, owners and admins can also end the subscription with **End subscription now** in Billing, after a confirmation. The plan's benefits stop at once, nothing is deleted, and it cannot be undone. [ADR-0027](../adr/0027-end-subscription-early.md) explains the rules.
+
+The button is offered while the database has the subscription as `active`, without a schedule, and set to end on the last day of its current period, which is still to come. A trial is not offered.
+
+The page calls `billing.end` with the Stripe subscription ID and the end date it showed. `apps/api/lib/end-subscription.ts` then checks with Stripe, not only the database, that:
+
+- the subscription belongs to the organization's customer, and still ends on that date, which is still to come
+- it is `active`, its latest invoice is paid, and it has a single item with a licensed price
+- it has no trial, schedule, paused collection or pending change
+- the customer has no other subscription, except `incomplete_expired` ones, no draft, open or uncollectible invoice, and no pending invoice item
+
+Anything else is refused and nothing changes. The portal or support has to settle it. Stripe cannot cancel on a condition, so a change between the last check and the cancellation, such as a renewal turned back on, goes unnoticed.
+
+Once Stripe confirms the end, the API writes it to the database without waiting for the [webhook](./webhooks.md). Repeating the request is safe: a subscription that has already ended counts as success, so another attempt finishes what a lost response or a failed write left open. It touches no other subscription.
+
+The cancellation creates no refund, credit or final invoice (`prorate: false`, `invoice_now: false`). That is the kit's default. Adapt it, and the text of the dialog, to your product's terms and legal duties.
+
 ## Deleting an Organization
 
-A live subscription blocks the [deletion of its organization](../auth/organizations.md#deleting): one that is `active`, `trialing`, `past_due`, `unpaid` or `paused`. Unlike for a new checkout, `incomplete` does not count.
+A live subscription blocks the [deletion of its organization](../auth/organizations.md#deleting): one that is `active`, `trialing`, `past_due`, `unpaid` or `paused`. Unlike for a new checkout, `incomplete` does not count. A subscription canceled for the end of its period is live until then, unless it is [ended early](#ending-a-subscription-early).
 
 The API first expires open checkouts, so that nobody can pay for an organization that is gone. Then the plugin asks Stripe, so a stale row in the database does not block the deletion. While billing is off, the API goes by the database, because Stripe goes on charging. [ADR-0018](../adr/0018-organization-deletion.md) lists the rare cases that can still charge.
 
 ## Authorization
 
-Only an organization's owners and admins can upgrade or manage its subscription. The plugin's `authorizeReference` callback enforces it with `canManageOrgBilling()` from `apps/api/lib/membership.ts`, and `billing.subscription` derives its `canManage` flag the same way, so the UI offers only what the plugin allows.
+Only an organization's owners and admins can upgrade, manage or end its subscription. The plugin's `authorizeReference` callback enforces it for the plugin's endpoints and `billing.end` checks it itself, both with `canManageOrgBilling()` from `apps/api/lib/membership.ts`. `billing.subscription` derives its `canManage` flag the same way, so the UI offers only what the API allows.
 
 ## Billing UI
 
-The `BillingCard` component in `apps/app/routes/(app)/$organizationSlug/settings/billing.tsx` handles all billing states. Without Stripe configuration, the page says that [billing is not set up](./index.md) instead. Only callers with `canManage` get buttons, which do nothing more until the browser has left for Stripe.
+The `BillingCard` component in `apps/app/routes/(app)/$organizationSlug/settings/billing.tsx` handles all billing states. Without Stripe configuration, the page says that [billing is not set up](./index.md) instead. Only callers with `canManage` get buttons, which do nothing more while the browser is on its way to Stripe.
 
 | State | UI |
 | --- | --- |
@@ -55,6 +74,8 @@ The `BillingCard` component in `apps/app/routes/(app)/$organizationSlug/settings
 | `active` | The date it renews |
 | `trialing` | The date the trial ends and the paid subscription starts |
 | Either, with a cancellation scheduled | The date it ends, and who can keep it. The renewal or the end of the trial only if it comes first |
+| `active`, ending on its last paid day, without a schedule | Also **End subscription now**, which asks for confirmation. A refusal shows its reason; after any other failure, the dialog offers to try again |
+| Just ended early | As without a subscription, and that the subscription has ended |
 | `past_due` | That the payment failed. The plan stays while Stripe retries |
 | `unpaid`, `paused` | That the limits of the Free plan apply, and how to get the plan back |
 | Upgrade refused, as there is a subscription | The reason and the portal button instead of the offers. The page also loads the billing again |
