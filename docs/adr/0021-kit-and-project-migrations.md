@@ -8,7 +8,7 @@ Most projects built from this kit never merge its updates, so they gain nothing 
 
 - **The kit keeps one migration.** A schema change regenerates `0000_init.sql`, as described in `.github/CONTRIBUTING.md`.
 - **Projects are append-only.** They keep their own migrations and generate the kit's schema changes on top. See [Merging Schema Changes](../database/migrations.md#merging-schema-changes).
-- **`db:rebase` moves a branch's migrations on top of `main`'s**, because parallel branches each add one with the same number. It moves only those for which Drizzle generates the same SQL before and after the move, and refuses the rest, so it needs no answer about renames and loses no data change. It refuses a kit update, where our history stays and renames are only in the commit messages.
+- **`db:rebase` moves a branch's migrations on top of `main`'s**, because parallel branches each add one with the same number. It renames the SQL files, and only if Drizzle generates the same SQL after the merge. It refuses the rest, such as data changes, a merge that is already committed and a kit update, because a rare case is cheaper by hand than in code that every project owns.
 - **`db:migrate` refuses a database on which Drizzle would skip a migration.** `packages/db/scripts/guard-migrate.ts` compares the files with what the database ran, because nothing in the repository alone can show the problem.
 
 ## Alternatives
@@ -21,5 +21,5 @@ Most projects built from this kit never merge its updates, so they gain nothing 
 
 - Regenerated SQL shows neither renames nor data changes, so commit messages must name them. Nothing detects one that is left out, and a rename taken for a new table loses its rows.
 - After a kit schema change, the kit's own databases have to be recreated or repaired.
-- `db:rebase` writes the journal and the snapshots itself, in the format of the installed Drizzle Kit. Its tests check that Drizzle Kit accepts them.
+- `db:rebase` writes the journal and the snapshots itself. Its tests check that Drizzle Kit accepts them.
 - The guard depends on how Drizzle records migrations, which `packages/db/migrations.test.ts` verifies. Remove it once Drizzle refuses skipped migrations itself.

@@ -42,7 +42,7 @@ Setup also refuses a file with broken or duplicate markers, and a copied checkou
 
 ## Merge Parallel Migrations
 
-Two branches that each add a migration conflict when the second one merges `main`. Resolve the schema, then run `bun db:rebase`. See [Merging Schema Changes](../database/migrations.md#merging-schema-changes).
+Two branches that each add a migration conflict when the second one merges `main`. Resolve the schema, then run `bun db:rebase` before you commit the merge. See [Merge `main` into a Branch](../database/migrations.md#merge-main-into-a-branch).
 
 ## Remove a Worktree
 

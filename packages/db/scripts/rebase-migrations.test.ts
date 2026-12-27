@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -165,94 +164,50 @@ beforeEach(() => {
 afterEach(() => rmSync(repo, { recursive: true }));
 afterAll(() => rmSync(template, { recursive: true }));
 
-test("moves the branch's migrations on top during a merge", () => {
+test("moves several migrations, each with its own SQL", () => {
+  // As one migration, this would leave existing rows without a value.
+  writeTable("origin", `plan: text().default("free")`);
+  generate("plan");
+  writeTable("origin", "plan: text()");
+  generate("no-default");
   addTable("beta");
-  const sql = read("migrations/0001_beta.sql");
-  addTable("gamma");
-  mergeMain();
-
-  const { status, output } = rebase("main");
-  expect(status, output).toBe(0);
-  expect(output).toContain("0001_beta → 0002_beta");
-  expect(output).toContain("Could not check whether database example ran");
-  expect(tags()).toEqual([
-    "0000_origin",
-    "0001_alpha",
-    "0002_beta",
-    "0003_gamma",
-  ]);
-  expect(read("migrations/0002_beta.sql")).toBe(sql);
-  expect(git("diff", "--name-only", "--diff-filter=U")).toBe("");
-  expect(git("diff", "main", "--", "migrations/0001_alpha.sql")).toBe("");
-  ok("bun", "--bun", "drizzle-kit", "check");
-
-  // Drizzle finds nothing left to generate, and a second run nothing to do.
-  git("commit", "--message", "merge");
-  generate("nothing");
-  expect(tags()).toHaveLength(4);
-  expect(rebase("main").output).toContain("already in order");
-});
-
-test("repairs a merge that was committed with only main's journal", () => {
-  addTable("beta");
-  mergeMain();
-  git("checkout", "--theirs", "migrations/meta");
-  git("rm", "--force", "migrations/0001_beta.sql");
-  // A leftover, from which Drizzle would generate the next migration.
-  write("migrations/meta/0009_snapshot.json", "{}");
-  commitAll("merge");
-  write("notes.txt", "");
-  commitAll("unrelated");
-
-  const { status, output } = rebase("main");
-  expect(status, output).toBe(0);
-  expect(tags()).toEqual(["0000_origin", "0001_alpha", "0002_beta"]);
-  expect(existsSync(join(db, "migrations/meta/0009_snapshot.json"))).toBe(
-    false,
+  const names = ["plan", "no-default", "beta"];
+  const sql = names.map((name, i) =>
+    read(`migrations/000${i + 1}_${name}.sql`),
   );
-});
-
-test("reports a snapshot that the journal does not list", () => {
-  write("migrations/meta/0009_snapshot.json", "{}");
-  commitAll("stray");
-  expectRefusal("a snapshot that the journal does not list", "main");
-});
-
-test("refuses a branch whose journal lacks one of its migrations", () => {
-  write("migrations/0001_data.sql", "SELECT 1;");
-  commitAll("unlisted");
-  addTable("beta");
   mergeMain();
-  expectRefusal("migrations/0001_data.sql", "main");
-});
-
-test("refuses a schema that is not staged", () => {
-  addTable("beta");
-  mergeMain();
-  const barrel = read("schema/index.ts");
-  write("schema/index.ts", barrel.replace(/.*alpha.*\n/, ""));
-  git("add", "schema");
-  write("schema/index.ts", barrel);
-  expectRefusal("schema files first", "main");
-});
-
-test("moves a migration that has the same file name as one on main", () => {
-  writeTable("beta");
-  generate("alpha");
-  commitAll("beta");
-  mergeMain();
-  const conflict = read("migrations/0001_alpha.sql");
-  expect(conflict).toContain("<<<<<<<");
-
-  // An edit that only removes lines, so each one left is in a commit.
-  write("migrations/0001_alpha.sql", conflict.replace(/^=.*\n/m, ""));
-  expectRefusal("migrations/0001_alpha.sql", "main");
-  write("migrations/0001_alpha.sql", conflict);
 
   const { status, output } = rebase("main");
   expect(status, output).toBe(0);
-  expect(tags()).toEqual(["0000_origin", "0001_alpha", "0002_alpha"]);
-  expect(read("migrations/0002_alpha.sql")).toContain('"beta"');
+  expect(output).toContain("0001_plan → 0002_plan");
+  const moved = names.map((name, i) => `000${i + 2}_${name}`);
+  expect(tags()).toEqual(["0000_origin", "0001_alpha", ...moved]);
+  expect(moved.map((tag) => read(`migrations/${tag}.sql`))).toEqual(sql);
+
+  // Everything is staged, and Drizzle accepts the history and has nothing to add.
+  expect(git("diff", "--name-only")).toBe("");
+  git("commit", "--message", "merge");
+  ok("bun", "--bun", "drizzle-kit", "check");
+  generate("nothing");
+  expect(git("status", "--porcelain", ".")).toBe("");
+});
+
+test("moves a change to a table that main also changed", () => {
+  git("switch", "main");
+  writeTable("origin", "theirs: text()");
+  generate("theirs");
+  commitAll("theirs");
+  git("switch", "feature");
+  writeTable("origin", "ours: text()");
+  generate("ours");
+  commitAll("ours");
+  mergeMain();
+  writeTable("origin", "theirs: text(), ours: text()");
+  git("add", "schema");
+
+  const { status, output } = rebase("main");
+  expect(status, output).toBe(0);
+  expect(tags().at(-1)).toBe("0003_ours");
 });
 
 test("dates a migration after one from a clock that runs ahead", () => {
@@ -266,8 +221,18 @@ test("dates a migration after one from a clock that runs ahead", () => {
   addTable("beta");
   mergeMain();
 
-  expect(rebase("main").status).toBe(0);
+  const { status, output } = rebase("main");
+  expect(status, output).toBe(0);
   expect(entries()[2].when).toBe(future + 1);
+});
+
+test("has nothing to move if only one side added migrations", () => {
+  write("notes.txt", "");
+  commitAll("notes");
+  mergeMain();
+  const { status, output } = rebase("main");
+  expect(status, output).toBe(0);
+  expect(output).toContain("Nothing to move");
 });
 
 test("refuses SQL written by hand", () => {
@@ -279,124 +244,129 @@ test("refuses SQL written by hand", () => {
   );
   commitAll("beta");
   mergeMain();
-  expectRefusal("SQL written by hand", "main");
+  expectRefusal("0001_beta has other SQL than Drizzle generates", "main");
 });
 
-test("refuses a discarded data migration even if the history looks complete", () => {
+test("refuses a data migration among generated ones", () => {
   ok("bun", "--bun", "drizzle-kit", "generate", "--custom", "--name", "data");
   commitAll("data");
+  addTable("beta");
   mergeMain();
-  git("checkout", "main", "--", "migrations");
-  git("rm", "--force", "migrations/0001_data.sql");
-  expectRefusal("SQL written by hand", "main");
+  expectRefusal("0001_data has other SQL than Drizzle generates", "main");
 });
 
-test("notices that one of two identical migrations is missing", () => {
-  const custom = ["drizzle-kit", "generate", "--custom", "--name"];
-  ok("bun", "--bun", ...custom, "first");
-  ok("bun", "--bun", ...custom, "second");
-  commitAll("data");
-  mergeMain();
-  git("checkout", "main", "--", "migrations");
-  git(
-    "rm",
-    "--force",
-    "migrations/0001_first.sql",
-    "migrations/0002_second.sql",
-  );
-  ok("bun", "--bun", ...custom, "first");
-  git("add", "migrations");
-  expectRefusal("SQL written by hand", "main");
-});
-
-test("refuses a possible rename", () => {
+test("refuses a possible rename without a terminal", () => {
+  git("switch", "main");
   writeTable("origin", "before: text()");
   generate("before");
   commitAll("before");
-  // As if a terminal had answered that this is not a rename.
-  writeTable("origin", "after: text()");
+  git("switch", "--create", "rename");
+  // The files of an answered rename question.
   ok("bun", "--bun", "drizzle-kit", "generate", "--custom", "--name", "after");
-  const snapshot = JSON.parse(read("migrations/meta/0002_snapshot.json"));
-  const { columns } = snapshot.tables["public.origin"];
-  columns.after = { ...columns.before, name: "after" };
-  delete columns.before;
+  writeTable("origin", "after: text()");
   write(
-    "migrations/meta/0002_snapshot.json",
-    JSON.stringify(snapshot, null, 2),
+    "migrations/0003_after.sql",
+    `ALTER TABLE "origin" RENAME COLUMN "before" TO "after";`,
   );
   commitAll("after");
+  git("switch", "main");
+  addTable("gamma");
+  git("switch", "rename");
   mergeMain();
-  expectRefusal("a possible rename", "main");
+  expectRefusal("If 0003_after renames one, run this in a terminal", "main");
 });
 
-test("refuses unresolved schema conflicts", () => {
+test("refuses edits to a migration, staged or not", () => {
+  addTable("beta");
+  mergeMain();
+  for (const name of ["0001_alpha.sql", "0001_beta.sql"]) {
+    const sql = read(`migrations/${name}`);
+    write(`migrations/${name}`, `${sql}\nSELECT 1;`);
+    expectRefusal(name, "main");
+
+    // Only in the index, where staging the result would replace it.
+    git("add", `migrations/${name}`);
+    write(`migrations/${name}`, sql);
+    expectRefusal(name, "main");
+    git("add", `migrations/${name}`);
+  }
+});
+
+test.each(["0002_beta.sql", "meta/0009_snapshot.json"])(
+  "refuses a stray %s, also one that is only staged",
+  (name) => {
+    addTable("beta");
+    mergeMain();
+    write(`migrations/${name}`, "SELECT 1;");
+    expectRefusal(name, "main");
+    git("add", `migrations/${name}`);
+    rmSync(join(db, "migrations", name));
+    expectRefusal(name, "main");
+  },
+);
+
+test("refuses a file name that both sides used, even with the same SQL", () => {
+  addTable("alpha");
+  mergeMain();
+  expectRefusal("Both sides added 0001_alpha.sql", "main");
+});
+
+test("refuses a schema that is unresolved, not staged or lost a change", () => {
   addTable("beta");
   run("git", "merge", "--no-commit", "main");
   expectRefusal("schema/index.ts", "main");
-});
 
-test("refuses migration edits that are not committed", () => {
-  addTable("beta");
-  mergeMain();
-  const path = join(db, "migrations/0001_beta.sql");
-  const sql = readFileSync(path);
-  appendFileSync(path, "\nSELECT 1;");
-  expectRefusal("migrations/0001_beta.sql", "main");
-
-  // Only in the index, from which `git add` would remove it.
-  git("add", "migrations/0001_beta.sql");
-  writeFileSync(path, sql);
-  expectRefusal("migrations/0001_beta.sql", "main");
-
-  git("add", "migrations/0001_beta.sql");
-  write("migrations/0002_data.sql", "SELECT 1;");
-  expectRefusal("migrations/0002_data.sql", "main");
-
-  // The same SQL a second time.
-  write("migrations/0002_data.sql", sql.toString());
-  git("add", "migrations/0002_data.sql");
-  expectRefusal("migrations/0002_data.sql", "main");
-});
-
-test("refuses a schema that lost one side's change", () => {
-  addTable("beta");
-  mergeMain();
   write(
     "schema/index.ts",
-    read("schema/index.ts").replace(`export * from "./alpha";\n`, ""),
+    `export * from "./origin";\nexport * from "./beta";`,
   );
   git("add", "schema");
-  expectRefusal("tables > public.alpha", "main");
+  expectRefusal("one was lost: check how you resolved", "main");
+
+  write(
+    "schema/index.ts",
+    `export * from "./origin";\nexport * from "./alpha";`,
+  );
+  git("add", "schema");
+  expectRefusal("(nothing)", "main");
+
+  appendFileSync(join(db, "schema/index.ts"), `\nexport * from "./beta";`);
+  expectRefusal("schema/index.ts", "main");
 });
 
 test("refuses when both sides changed the same definition", () => {
-  writeTable("alpha", "other: text()");
-  generate("alpha");
-  commitAll("alpha");
-  run("git", "merge", "--no-commit", "main");
-  git("checkout", "--ours", "schema");
+  writeTable("origin", "plan: text()");
+  generate("plan");
+  addTable("beta");
+  git("switch", "main");
+  writeTable("origin", "plan: text().notNull()");
+  generate("plan-required");
+  commitAll("plan");
+  git("switch", "feature");
+  mergeMain();
+  git("checkout", "--theirs", "schema/origin.ts");
   git("add", "schema");
-  expectRefusal("changed the same definitions", "main");
+  expectRefusal("both sides changed", "main");
 });
 
-test("refuses a side that rewrote a shared migration", () => {
+test("refuses a side that renumbered a shared migration", () => {
   git("switch", "main");
-  appendFileSync(join(db, "migrations/0000_origin.sql"), "\n-- edited");
-  commitAll("rewrite");
+  const journal = read("migrations/meta/_journal.json");
+  write("migrations/meta/_journal.json", journal.replace("0000_", "0000_new_"));
+  git("mv", "migrations/0000_origin.sql", "migrations/0000_new_origin.sql");
+  commitAll("rename");
   git("switch", "feature");
   addTable("beta");
   mergeMain();
-  expectRefusal("main edited, renumbered or removed", "main");
+  expectRefusal("MERGE_HEAD edited, renumbered or removed", "main");
 });
 
-test("refuses when the merge is not of the main branch, or there is none", () => {
+test("refuses without a merge, or with one that keeps the other history", () => {
   addTable("beta");
-  expectRefusal("Merge it first", "main");
-  expectRefusal("origin/main is not a commit");
+  expectRefusal("No merge is in progress", "main");
 
-  git("switch", "main");
+  // A branch cut from `main` that others merge into.
+  git("switch", "--create", "integration", "main");
   run("git", "merge", "--no-commit", "feature");
-  git("checkout", "--theirs", "schema");
-  git("add", "schema");
   expectRefusal("not of main", "main");
 });

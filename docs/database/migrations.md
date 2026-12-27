@@ -53,30 +53,32 @@ Git does not always report a conflict here, so act whenever a merge changes file
 
 ### Merge `main` into a Branch
 
-Merge, resolve the conflicts in `packages/db/schema/`, then let `db:rebase` do the migrations. Leave the conflicts in `migrations/` as they are:
+Resolve the conflicts in `packages/db/schema/` and leave those in `migrations/` as they are. Then run `db:rebase` before you commit the merge:
 
 ```bash
 git fetch origin
 git merge --no-commit origin/main
-# Resolve and `git add` the schema
+# Resolve packages/db/schema, then:
+git add packages/db/schema
 bun db:rebase
+bun db:check
+bun run test --run
+git commit
 ```
 
-It keeps the migrations of `main`, puts the branch's own after them with new numbers and the same SQL, checks the result and stages it. If you merged another ref, name it: `bun db:rebase main`. You can also run it after you commit the merge. It works from the merge commit, so it can't repair a `git rebase`.
+It keeps the migrations of `main` and moves the branch's own after them: new numbers, the same SQL. If you merged another ref, name it, such as `bun db:rebase main`.
 
-It changes nothing, and says what to do, when it can't prove that the result is right:
+If your local database already ran the branch's migrations, `bun db:migrate` can fail on it. In a worktree, `bun db:drop && bun db:migrate` creates it again, without its data.
 
-- a migration of the branch has SQL written by hand, or a change that could be a rename
-- both sides changed the same definition, or the merged schema is not the sum of both
-- the schema has unresolved conflicts, or a migration has edits that are not committed
+The command moves a migration only if Drizzle generates the same SQL for it after the merge. Otherwise it changes nothing and says why:
 
-If your local database ran a migration under its old number, the command says so and prints how to create the database again. It never changes a database, and never connects to one that is not local.
-
-Then run the tests and commit the merge.
+- **You can fix it and run the command again** if a schema file is unresolved, not staged or lost a change, or if a migration has uncommitted edits.
+- **Run it in a terminal** if a migration renames a table or column, and give the same answer as when you generated it.
+- **[Merge by hand](#merge-by-hand)** if a migration has SQL written by hand, both sides changed the same definition or used the same file name, or the merge is already committed.
 
 ### Merge by Hand
 
-Follow these steps for a React Starter Kit update, or when `db:rebase` refuses and points here.
+Follow these steps for a React Starter Kit update, or when `db:rebase` points here. In a merge that is still in progress, start with step 2, after setting the variables from step 1.
 
 **1. Merge without committing**, and resolve the conflicts in `packages/db/schema/`. `BASE` is the commit that both sides started from.
 
@@ -123,7 +125,7 @@ Unless it prints `No schema changes`, check that it wrote a file: it exits with 
 
 **4. Add the data changes from step 2.** `db:generate` compares schemas, so it cannot know about them. Put them in the generated file where the order matters, such as a backfill before `SET NOT NULL`, or in a migration of their own with `bun db:generate --custom --name <change>`.
 
-**5. Check the result**, then stage the new files and commit the merge:
+**5. Check the result**, then stage `packages/db/migrations` and commit:
 
 ```bash
 bun db:check

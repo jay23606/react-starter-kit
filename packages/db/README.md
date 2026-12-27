@@ -35,12 +35,12 @@ From the repo root:
 | `bun db:seed` | Add [test users and an organization](https://reactstarter.com/database/seeding) |
 | `bun db:drop` | Drop a linked worktree's own database, [before the worktree is removed](https://reactstarter.com/getting-started/worktrees#remove-a-worktree) |
 | `bun db:check` | Check generated migration history for conflicts |
-| `bun db:rebase` | Put the branch's migrations on top of `main`'s [after merging it](https://reactstarter.com/database/migrations#merging-schema-changes) |
+| `bun db:rebase` | Put the branch's migrations on top of `main`'s [while merging it](https://reactstarter.com/database/migrations#merge-main-into-a-branch) |
 | `bun db:dump` | Dump the schema with `pg_dump` to `packages/db/backups/` |
 
 `migrate`, `studio` and `dump` also take `:staging` or `:production`; `seed` takes `:staging`. These read only `.env.<environment>.local`, override anything already exported, and fail if that file is missing. For example, `bun db:migrate:production`.
 
-`generate` and `check` never touch a database, `rebase` only reads a local one, and `push` skips migration files, so it is for local prototyping only. `seed` stops at `:staging` because the seeds create test users.
+`generate`, `check` and `rebase` never touch a database, and `push` skips migration files, so it is for local prototyping only. `seed` stops at `:staging` because the seeds create test users.
 
 ## Typical Workflow
 

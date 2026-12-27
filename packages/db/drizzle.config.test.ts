@@ -67,13 +67,13 @@ it("defaults to development, whatever ENVIRONMENT and NODE_ENV say", async () =>
   expect(config).toMatchObject({ dbCredentials: { url: configured } });
 });
 
-// Otherwise a `DATABASE_ENV` left in the shell picks the database. `generate` and
-// `check` never connect.
+// Otherwise a `DATABASE_ENV` left in the shell picks the database. `generate`,
+// `check` and `rebase` never connect.
 it.each(
   Object.entries(scripts).filter(
     ([name, script]) =>
       /drizzle-kit|scripts\//.test(script) &&
-      !["generate", "check"].includes(name),
+      !["generate", "check", "rebase"].includes(name),
   ),
 )("%s sets its own target", (name, script) => {
   const target = name.split(":")[1] ?? "development";

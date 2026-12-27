@@ -25,7 +25,7 @@
     "drop": "bun --no-env-file ../../scripts/worktree.ts --strict && DATABASE_ENV=development bun scripts/drop-database.ts",
     "introspect": "bun --no-env-file ../../scripts/worktree.ts --strict && DATABASE_ENV=development bun --bun drizzle-kit introspect",
     "check": "bun --bun drizzle-kit check",
-    "rebase": "bun --no-env-file ../../scripts/worktree.ts --strict && DATABASE_ENV=development bun scripts/rebase-migrations.ts",
+    "rebase": "bun scripts/rebase-migrations.ts",
     "test": "bun --bun vitest",
     "typecheck": "tsc --build"
   },

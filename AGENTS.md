@@ -44,8 +44,8 @@ bun deploy:{staging,production} # Build and deploy api → app → site; no migr
 # Per-app: bun {site,app,api}:{dev,build}; test for app/api
 # Database: bun db:{push,generate,check,rebase,migrate,studio,seed,dump,drop}
 #   :staging / :production on migrate, studio, dump; seed stops at :staging;
-#   generate and check never touch a database, push refuses a non-local one,
-#   rebase puts a branch's migrations on top of main's after a merge,
+#   generate, check and rebase never touch a database, push refuses a non-local
+#   one, rebase moves a branch's migrations after main's during a merge,
 #   and drop refuses any but a linked worktree's own
 ```
 
