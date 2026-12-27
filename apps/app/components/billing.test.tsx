@@ -444,8 +444,8 @@ it("says what ending does, and keeps access unless confirmed", async () => {
   expect(
     dialog.getAllByRole("listitem").map((item) => item.textContent),
   ).toEqual([
-    "All members lose the paid benefits at once, and the limits of the Free plan apply.",
-    "You get no automatic refund or credit for the time that is left.",
+    "All members lose the paid benefits at once.",
+    "There is no automatic refund or credit for the time left.",
     "Nothing is deleted: the organization and your account stay.",
     "This cannot be undone.",
   ]);
@@ -490,34 +490,29 @@ it("ends what was shown, once, and says that it has ended", async () => {
   await waitFor(() => expect(heading()).toHaveFocus());
 });
 
-it.each([
-  [409, -32009, "CONFLICT", "The subscription has changed."],
-  [412, -32012, "PRECONDITION_FAILED", "A payment is not settled."],
-])(
-  "shows why the API refused with %i, and loads billing again",
-  async (status, code, name, message) => {
-    const { user, dialog, confirm } = await openEndDialog();
-    server.override = (path) => {
-      if (path !== "/api/trpc/billing.end") return;
-      // Why it is refused: the subscription renews again
-      server.organizations = [
-        { ...acme, plan: "pro", subscription: { periodEnd: later } },
-      ];
-      return trpcFailure(status, code, name, message);
-    };
-    await user.click(confirm);
+it("shows why the API refused, and loads billing again", async () => {
+  const message = "It has changed or is not settled yet.";
+  const { user, dialog, confirm } = await openEndDialog();
+  server.override = (path) => {
+    if (path !== "/api/trpc/billing.end") return;
+    // Why it is refused: the subscription renews again
+    server.organizations = [
+      { ...acme, plan: "pro", subscription: { periodEnd: later } },
+    ];
+    return trpcFailure(412, -32012, "PRECONDITION_FAILED", message);
+  };
+  await user.click(confirm);
 
-    expect(await dialog.findByRole("alert")).toHaveTextContent(message);
-    expect(
-      dialog.getAllByRole("button").map((button) => button.textContent),
-    ).toEqual(["Close"]);
-    expect(screen.getByText(`Renews on ${format(later)}`)).toBeInTheDocument();
+  expect(await dialog.findByRole("alert")).toHaveTextContent(message);
+  expect(
+    dialog.getAllByRole("button").map((button) => button.textContent),
+  ).toEqual(["Close"]);
+  expect(screen.getByText(`Renews on ${format(later)}`)).toBeInTheDocument();
 
-    await user.click(dialog.getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await waitFor(() => expect(heading()).toHaveFocus());
-  },
-);
+  await user.click(dialog.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(() => expect(heading()).toHaveFocus());
+});
 
 it("shows a refusal to an admin who has just lost the role", async () => {
   const { user, dialog, confirm } = await openEndDialog();

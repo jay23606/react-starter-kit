@@ -36,16 +36,9 @@ Configure the portal appearance and allowed actions in the [Stripe Dashboard →
 
 A subscription canceled in the portal keeps its plan until the last paid day, and waiting for that day is the default. Before it, owners and admins can also end the subscription with **End subscription now** in Billing, after a confirmation. The plan's benefits stop at once, nothing is deleted, and it cannot be undone. [ADR-0027](../adr/0027-end-subscription-early.md) explains the rules.
 
-The button is offered while the database has the subscription as `active`, without a schedule, and set to end on the last day of its current period, which is still to come. A trial is not offered.
+The button is offered while the database has the subscription as `active`, without a schedule, and set to end with its current period. A trial is not offered.
 
-The page calls `billing.end` with the Stripe subscription ID and the end date it showed. `apps/api/lib/end-subscription.ts` then checks with Stripe, not only the database, that:
-
-- the subscription belongs to the organization's customer, and still ends on that date, which is still to come
-- it is `active`, its latest invoice is paid, and it has a single item with a licensed price
-- it has no trial, schedule, paused collection or pending change
-- the customer has no other subscription, except `incomplete_expired` ones, no draft, open or uncollectible invoice, and no pending invoice item
-
-Anything else is refused and nothing changes. The portal or support has to settle it. Stripe cannot cancel on a condition, so a change between the last check and the cancellation, such as a renewal turned back on, goes unnoticed.
+The page calls `billing.end` with the Stripe subscription ID and the end date it showed. `apps/api/lib/end-subscription.ts` then asks Stripe, not only the database. The subscription must still end on that date, be `active` with its latest invoice paid, and have nothing open: no pending change, schedule, metered price or pending invoice item. Anything else is refused, and the portal or support has to settle it. Stripe cannot cancel on a condition, so a renewal turned back on in the moment between the check and the cancellation goes unnoticed.
 
 Once Stripe confirms the end, the API writes it to the database without waiting for the [webhook](./webhooks.md). Repeating the request is safe: a subscription that has already ended counts as success, so another attempt finishes what a lost response or a failed write left open. It touches no other subscription.
 

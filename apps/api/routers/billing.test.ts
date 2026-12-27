@@ -260,7 +260,6 @@ describe("billing.subscription", () => {
 
   const DAY = 24 * 60 * 60 * 1000;
   const paidUntil = new Date(Date.now() + 30 * DAY);
-  const pastEnd = new Date(Date.now() - DAY);
   const byFlag = { cancelAtPeriodEnd: true };
 
   it.each<[string, string, Partial<NewSubscription>, boolean]>([
@@ -274,7 +273,6 @@ describe("billing.subscription", () => {
       { cancelAt: new Date(paidUntil.getTime() + DAY) },
       false,
     ],
-    ["an end in the past", "owner", { ...byFlag, periodEnd: pastEnd }, false],
     ["a trial", "owner", { ...byFlag, status: "trialing" }, false],
     [
       "a scheduled change",

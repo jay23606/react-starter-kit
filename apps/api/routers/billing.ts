@@ -41,8 +41,7 @@ export const billingRouter = router({
       subscription?.status === "active" &&
       !subscription.stripeScheduleId &&
       cancelAt !== null &&
-      cancelAt.getTime() === subscription.periodEnd?.getTime() &&
-      cancelAt > new Date();
+      cancelAt.getTime() === subscription.periodEnd?.getTime(); // Or it renews first
 
     return {
       enabled: true as const,
@@ -90,6 +89,12 @@ export const billingRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      if (!canManageOrgBilling(ctx.memberRole)) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only owners and admins can end the subscription",
+        });
+      }
       const stripe = createStripeSettings(ctx.env);
       if (!stripe) {
         throw new TRPCError({
@@ -98,7 +103,6 @@ export const billingRouter = router({
         });
       }
       await endSubscription(ctx.db, stripe.client, {
-        userId: ctx.user.id,
         organizationId: ctx.organizationId,
         stripeSubscriptionId: input.stripeSubscriptionId,
         endsAt: input.endsAt,

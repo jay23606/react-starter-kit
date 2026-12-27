@@ -282,7 +282,7 @@ function BillingCard({ scope }: { scope: TenantScope }) {
         {upgrade.error && <RedirectError error={upgrade.error} />}
         {portal.error && <RedirectError error={portal.error} />}
 
-        <div className="flex flex-wrap gap-2 empty:hidden">
+        <div className="flex gap-2 empty:hidden max-sm:flex-col max-sm:items-start">
           {billing.canManage && (subscription || wasRefused) && (
             <StripeButton
               isBusy={isBusy}

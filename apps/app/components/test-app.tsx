@@ -549,10 +549,10 @@ async function respond(
         endNow?.stripeSubscriptionId !== stripeSubscriptionId ||
         endNow.endsAt !== endsAt
       ) {
-        const data = { code: "CONFLICT", httpStatus: 409 };
+        const data = { code: "PRECONDITION_FAILED", httpStatus: 412 };
         const message = "The subscription has changed since this page loaded.";
-        return Response.json([{ error: { code: -32009, message, data } }], {
-          status: 409,
+        return Response.json([{ error: { code: -32012, message, data } }], {
+          status: 412,
         });
       }
       server.organizations = server.organizations.map((o) =>

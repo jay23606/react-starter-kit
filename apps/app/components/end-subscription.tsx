@@ -70,7 +70,8 @@ export function EndSubscription({
             ref={triggerRef}
             size="lg"
             variant="ghost"
-            className="max-sm:h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            // Lines up with the text above on phones, where it has its own row
+            className="text-destructive hover:text-destructive max-sm:-ml-3 max-sm:h-11 max-sm:px-3 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             aria-disabled={isBusy} // Keeps the focus, unlike `disabled`
           >
             End subscription now
@@ -89,32 +90,40 @@ export function EndSubscription({
             headingRef.current?.focus();
           }}
         >
-          <DialogHeader>
+          {/* Left on phones too, like the list */}
+          <DialogHeader className="text-left">
             <DialogTitle className="leading-snug wrap-anywhere">
-              End the subscription of {organizationLabel} now?
-            </DialogTitle>
-            <DialogDescription>
-              The {formatPlan(shown.plan)} plan is paid until{" "}
-              {formatDate(shown.endsAt)} and does not renew. If you end it now:
-            </DialogDescription>
-          </DialogHeader>
-          <ul className="list-disc space-y-1.5 pl-5 text-sm">
-            <li>
-              All members lose the paid benefits at once, and the limits of the
-              Free plan apply.
-            </li>
-            <li>
-              You get no automatic refund or credit for the time that is left.
-            </li>
-            <li>Nothing is deleted: the organization and your account stay.</li>
-            <li>This cannot be undone.</li>
-          </ul>
-
-          {end.error && (
-            <p role="alert" className="text-sm text-destructive">
               {isRefused
-                ? end.error.message
-                : "We could not confirm that the subscription has ended. Try again: if it has, nothing more happens."}
+                ? "The subscription was not ended"
+                : `End the subscription of ${organizationLabel} now?`}
+            </DialogTitle>
+            {isRefused ? (
+              <DialogDescription key="refusal" role="alert">
+                {end.error?.message}
+              </DialogDescription>
+            ) : (
+              <DialogDescription>
+                The {formatPlan(shown.plan)} plan is paid until{" "}
+                {formatDate(shown.endsAt)} and does not renew. If you end it
+                now:
+              </DialogDescription>
+            )}
+          </DialogHeader>
+          {!isRefused && (
+            <ul className="list-disc space-y-1.5 pl-5 text-sm">
+              <li>All members lose the paid benefits at once.</li>
+              <li>There is no automatic refund or credit for the time left.</li>
+              <li>
+                Nothing is deleted: the organization and your account stay.
+              </li>
+              <li>This cannot be undone.</li>
+            </ul>
+          )}
+
+          {end.error && !isRefused && (
+            <p role="alert" className="text-sm text-destructive">
+              We could not confirm that the subscription has ended. Try again:
+              if it has, nothing more happens.
             </p>
           )}
 

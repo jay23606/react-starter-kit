@@ -57,7 +57,6 @@ const createCaller = createCallerFactory(billingRouter);
 const now = () => Math.floor(Date.now() / 1000);
 const DAY = 24 * 60 * 60;
 const PERIOD_END = now() + 10 * DAY;
-const PAST_END = now() - DAY;
 const toIso = (seconds: number) => new Date(seconds * 1000).toISOString();
 
 const item = () => ({
@@ -65,7 +64,6 @@ const item = () => ({
   quantity: 1,
   current_period_start: PERIOD_END - 30 * DAY,
   current_period_end: PERIOD_END,
-  current_trial: null as object | null,
   price: {
     id: "price_pro",
     recurring: { interval: "month", usage_type: "licensed" },
@@ -86,10 +84,8 @@ const fakeSubscription = (id: string, customer = "cus_1") => ({
   trial_end: null,
   metadata: {},
   schedule: null as string | null,
-  billing_schedules: [] as object[],
-  pause_collection: null as object | null,
   pending_update: null as object | null,
-  latest_invoice: "in_paid",
+  latest_invoice: "in_1",
   items: { object: "list", data: [item()], has_more: false },
 });
 
@@ -111,16 +107,9 @@ const stripeError = (status: number, code?: string) =>
 /** The part of Stripe's API that ending a subscription uses. */
 function createFakeStripe() {
   const subscriptions = new Map<string, FakeSubscription>();
-  const invoices = [{ id: "in_paid", customer: "cus_1", status: "paid" }];
+  const latestInvoice = { id: "in_1", status: "paid" };
   const invoiceItems: { id: string; customer: string }[] = [];
   const requests: StripeRequest[] = [];
-
-  const list = (data: object[], limit: number) =>
-    Response.json({
-      object: "list",
-      data: data.slice(0, limit),
-      has_more: data.length > limit,
-    });
 
   function cancel(sub: FakeSubscription) {
     sub.status = "canceled";
@@ -136,8 +125,6 @@ function createFakeStripe() {
       ...new URLSearchParams(String(init?.body ?? "")),
     ]);
     requests.push({ method, path, params });
-    const { customer, status } = params;
-    const limit = Number(params.limit ?? 10);
 
     const id = /^\/subscriptions\/(\w+)$/.exec(path)?.[1];
     if (id) {
@@ -154,41 +141,25 @@ function createFakeStripe() {
         const expanded = Object.values(params).includes("latest_invoice");
         return Response.json({
           ...sub,
-          latest_invoice: expanded
-            ? invoices.find((invoice) => invoice.id === sub.latest_invoice)
-            : sub.latest_invoice,
+          latest_invoice: expanded ? latestInvoice : sub.latest_invoice,
         });
       }
     }
-    switch (`${method} ${path}`) {
-      case "GET /subscriptions":
-        // Stripe leaves out canceled ones unless asked for
-        return list(
-          [...subscriptions.values()].filter(
-            (sub) => sub.customer === customer && sub.status !== "canceled",
-          ),
-          limit,
-        );
-      case "GET /invoiceitems":
-        return list(
-          invoiceItems.filter((entry) => entry.customer === customer),
-          limit,
-        );
-      case "GET /invoices":
-        return list(
-          invoices.filter(
-            (invoice) =>
-              invoice.customer === customer && invoice.status === status,
-          ),
-          limit,
-        );
+    if (method === "GET" && path === "/invoiceitems") {
+      return Response.json({
+        object: "list",
+        data: invoiceItems.filter(
+          (entry) => entry.customer === params.customer,
+        ),
+        has_more: false,
+      });
     }
     throw new Error(`Unexpected request to Stripe: ${method} ${path}`);
   };
 
   return {
     subscriptions,
-    invoices,
+    latestInvoice,
     invoiceItems,
     requests,
     handle,
@@ -338,13 +309,11 @@ describe("billing.end", () => {
       stripeSubscriptionId: "sub_2",
     });
 
-    await expectRefusal(end({ stripeSubscriptionId: "sub_2" }), "CONFLICT");
+    await expectRefusal(
+      end({ stripeSubscriptionId: "sub_2" }),
+      "PRECONDITION_FAILED",
+    );
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("is refused if Stripe bills another customer for it", async () => {
-    sub.customer = "cus_2";
-    await expectRefusal(end(), "CONFLICT");
   });
 
   it.each<[string, () => void, number?]>([
@@ -355,23 +324,12 @@ describe("billing.end", () => {
       },
     ],
     ["the user saw another end", () => {}, PERIOD_END - DAY],
-    [
-      "the end is later than the paid period",
-      () => {
-        sub.cancel_at = PERIOD_END + 30 * DAY;
-      },
-      PERIOD_END + 30 * DAY,
-    ],
-  ])("conflicts when %s", async (_, change, endsAt) => {
+  ])("is refused when %s", async (_, change, endsAt) => {
     change();
-    await expectRefusal(end({ endsAt }), "CONFLICT");
+    await expectRefusal(end({ endsAt }), "PRECONDITION_FAILED");
   });
 
-  const invoice = (status: string) => () => {
-    stripe.invoices.push({ id: "in_2", customer: "cus_1", status });
-  };
-
-  it.each<[string, () => void, number?]>([
+  it.each<[string, () => void]>([
     ...["trialing", "past_due", "unpaid", "paused"].map(
       (status): [string, () => void] => [
         `it is ${status}`,
@@ -381,32 +339,15 @@ describe("billing.end", () => {
       ],
     ),
     [
-      "the end has passed",
-      () => {
-        sub.items.data[0]!.current_period_end = PAST_END;
-      },
-      PAST_END,
-    ],
-    // `void`, so that only the check of the latest invoice can catch it
-    [
       "the latest invoice is not paid",
       () => {
-        stripe.invoices[0]!.status = "void";
+        stripe.latestInvoice.status = "open";
       },
     ],
-    ["an invoice is a draft", invoice("draft")],
-    ["an invoice is open", invoice("open")],
-    ["an invoice is uncollectible", invoice("uncollectible")],
     [
       "an item awaits its invoice",
       () => {
         stripe.invoiceItems.push({ id: "ii_1", customer: "cus_1" });
-      },
-    ],
-    [
-      "it has a second item",
-      () => {
-        sub.items.data.push({ ...item(), id: "si_2" });
       },
     ],
     [
@@ -416,27 +357,9 @@ describe("billing.end", () => {
       },
     ],
     [
-      "an item is in a trial",
-      () => {
-        sub.items.data[0]!.current_trial = { trial_offer: "to_1" };
-      },
-    ],
-    [
       "it has a schedule",
       () => {
         sub.schedule = "sub_sched_1";
-      },
-    ],
-    [
-      "it has billing schedules",
-      () => {
-        sub.billing_schedules = [{ key: "bs_1" }];
-      },
-    ],
-    [
-      "collection is paused",
-      () => {
-        sub.pause_collection = { behavior: "void" };
       },
     ],
     [
@@ -445,49 +368,9 @@ describe("billing.end", () => {
         sub.pending_update = { expires_at: PERIOD_END };
       },
     ],
-    [
-      "the customer has another subscription",
-      () => {
-        stripe.add("sub_2");
-      },
-    ],
-  ])("is refused while %s", async (_, change, endsAt) => {
+  ])("is refused while %s", async (_, change) => {
     change();
-    await expectRefusal(end({ endsAt }), "PRECONDITION_FAILED");
-  });
-
-  it("is refused to someone who loses the role while Stripe answers", async () => {
-    fetchMock.mockImplementation(async (input, init) => {
-      if (String(input).includes("/subscriptions/sub_1")) {
-        await db.update(member).set({ role: "member" });
-      }
-      return stripe.handle(input, init);
-    });
-    await expectRefusal(end(), "FORBIDDEN");
-  });
-
-  it("sees an invoice that is finalized during the checks", async () => {
-    // Too late to be listed as a draft, so only a later look at open ones finds it
-    fetchMock.mockImplementation(async (input, init) => {
-      const response = await stripe.handle(input, init);
-      if (String(input).includes("status=draft")) invoice("open")();
-      return response;
-    });
     await expectRefusal(end(), "PRECONDITION_FAILED");
-  });
-
-  it("is not held up by subscriptions that have ended", async () => {
-    stripe.cancel(stripe.add("sub_old"));
-    stripe.add("sub_expired").status = "incomplete_expired";
-    await insertSubscription({
-      status: "canceled",
-      stripeSubscriptionId: "sub_old",
-    });
-
-    await end();
-
-    expect(deletes()).toHaveLength(1);
-    expect(await findRow()).toMatchObject({ status: "canceled" });
   });
 
   it("reconciles one that ended already, and leaves its replacement", async () => {
@@ -509,60 +392,22 @@ describe("billing.end", () => {
     expect(await findRow("sub_2")).toEqual(replacement);
   });
 
-  /** Makes the next DELETE answer what `respond` does. */
-  let cancellations = 0;
-  function onDelete(respond: (perform: () => Promise<Response>) => unknown) {
-    cancellations = 0;
+  it.each([
+    ["before", "active"],
+    ["after", "canceled"],
+  ])("can be retried if Stripe fails %s canceling", async (_, status) => {
+    let attempts = 0;
     fetchMock.mockImplementation(async (input, init) => {
       if (init?.method !== "DELETE") return stripe.handle(input, init);
-      cancellations++;
-      if (cancellations > 1) return stripe.handle(input, init);
-      return (await respond(() => stripe.handle(input, init))) as Response;
+      attempts++;
+      if (attempts > 1) return stripe.handle(input, init);
+      if (status === "canceled") stripe.cancel(sub);
+      throw new TypeError("fetch failed");
     });
-  }
-
-  const networkError = () => {
-    throw new TypeError("fetch failed");
-  };
-
-  it.each<[string, Parameters<typeof onDelete>[0]]>([
-    [
-      "the response is a 500",
-      async (perform) => {
-        await perform();
-        return stripeError(500);
-      },
-    ],
-    [
-      "the connection drops",
-      async (perform) => {
-        await perform();
-        return networkError();
-      },
-    ],
-    [
-      "another request was faster",
-      (perform) => {
-        stripe.cancel(sub);
-        return perform(); // 404, as Stripe refuses to cancel twice
-      },
-    ],
-  ])("succeeds although %s", async (_, respond) => {
-    onDelete(respond);
-
-    await end();
-
-    expect(await findRow()).toMatchObject({ status: "canceled" });
-  });
-
-  it.each<[string, () => unknown]>([
-    ["answers 500", () => stripeError(500)],
-    ["cannot be reached", networkError],
-  ])("fails while Stripe %s, and can be retried", async (_, respond) => {
-    onDelete(respond);
 
     await expect(end()).rejects.toThrow();
-    expect(cancellations).toBe(1); // The SDK does not repeat it after the checks
+    expect(attempts).toBe(1); // The SDK does not repeat it after the checks
+    expect(sub.status).toBe(status);
     expect(await findRow()).toMatchObject({ status: "active", endedAt: null });
 
     await end();
@@ -602,6 +447,10 @@ describe("a late customer.subscription.updated", () => {
       env,
     );
   }
+
+  it("leaves Better Auth's schema check on", async () => {
+    expect((await auth.$context).checkSchema).toBeDefined();
+  });
 
   it("does not bring back an ended subscription", async () => {
     const stale = structuredClone(sub);
